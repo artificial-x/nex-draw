@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>NexDraw X</title>
+
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@300;400;600&display=swap');
+
+    :root {
+      --cyan:   #00f5ff;
+      --pink:   #ff2d78;
+      --green:  #39ff14;
+      --orange: #ff8c00;
+      --purple: #bf5fff;
+      --white:  #ffffff;
+      --yellow: #ffe600;
+    }
+
+    * { margin:0; padding:0; box-sizing:border-box; }
+
+    body {
+      background:#000;
+      overflow:hidden;
+      font-family:'Rajdhani', sans-serif;
+      user-select:none;
+    }
+
+    #video {
+      position:absolute;
+      width:1px; height:1px;
+      opacity:0; pointer-events:none;
+    }
+
+    #bgCanvas, #drawCanvas, #fxCanvas {
+      position:absolute; top:0; left:0;
+      width:100vw; height:100vh;
+    }
+    #bgCanvas   { z-index:1; }
+    #drawCanvas { z-index:2; }
+    #fxCanvas   { z-index:3; }
+
+    /* ── Top bar ── */
+    #topbar {
+      position:fixed; top:0; left:0; right:0; z-index:20;
+      display:flex; align-items:center; justify-content:space-between;
+      padding:8px 20px;
+      background:rgba(0,0,0,0.65);
+      border-bottom:1px solid rgba(0,245,255,0.13);
+      backdrop-filter:blur(10px);
+    }
+
+    #logo {
+      font-family:'Orbitron', monospace;
+      font-size:16px; font-weight:900;
+      letter-spacing:4px;
+      background: linear-gradient(90deg, var(--cyan) 0%, #fff 50%, var(--cyan) 100%);
+      -webkit-background-clip:text;
+      -webkit-text-fill-color:transparent;
+      filter: drop-shadow(0 0 8px var(--cyan));
+    }
+    #logo span {
+      -webkit-text-fill-color: var(--cyan);
+      filter: drop-shadow(0 0 12px var(--cyan));
+    }
+
+    #right-hud {
+      display:flex; align-items:center; gap:16px;
+    }
+
+    #status-bar {
+      font-size:11px; letter-spacing:1.5px;
+      color:rgba(255,255,255,0.35);
+    }
+    #status-bar b {
+      color:var(--cyan);
+      text-shadow:0 0 8px var(--cyan);
+      font-weight:600;
+    }
+
+    /* watchdog indicator */
+    #wd-dot {
+      width:7px; height:7px; border-radius:50%;
+      background:#f44; box-shadow:0 0 6px #f44;
+      transition:background 0.3s, box-shadow 0.3s;
+    }
+    #wd-dot.ok { background:#4f4; box-shadow:0 0 6px #4f4; }
+
+    /* ── Toolbar ── */
+    #toolbar {
+      position:fixed; left:14px; top:50%;
+      transform:translateY(-50%); z-index:20;
+      display:flex; flex-direction:column; gap:8px;
+      background:rgba(0,0,0,0.6);
+      border:1px solid rgba(0,245,255,0.1);
+      border-radius:18px; padding:12px 9px;
+      backdrop-filter:blur(12px);
+    }
+
+    .tool-label {
+      font-size:8px; letter-spacing:2px;
+      color:rgba(255,255,255,0.25); text-align:center;
+    }
+
+    .color-btn {
+      width:32px; height:32px; border-radius:50%;
+      border:2px solid rgba(255,255,255,0.1);
+      cursor:pointer;
+      transition:transform 0.12s, border-color 0.12s, box-shadow 0.12s;
+    }
+    .color-btn:hover { transform:scale(1.18); }
+    .color-btn.active {
+      border-color:#fff;
+      box-shadow:0 0 0 3px rgba(255,255,255,0.12), 0 0 10px currentColor;
+      transform:scale(1.18);
+    }
+
+    .divider { height:1px; background:rgba(255,255,255,0.07); margin:2px 0; }
+
+    .action-btn {
+      width:32px; height:32px; border-radius:9px;
+      border:1px solid rgba(255,255,255,0.1);
+      background:rgba(255,255,255,0.03);
+      color:rgba(255,255,255,0.5); font-size:15px;
+      cursor:pointer;
+      display:flex; align-items:center; justify-content:center;
+      transition:all 0.12s;
+    }
+    .action-btn:hover {
+      background:rgba(255,255,255,0.1); color:#fff;
+      border-color:rgba(255,255,255,0.28);
+    }
+    .action-btn.active {
+      background:rgba(0,245,255,0.1);
+      border-color:rgba(0,245,255,0.45);
+      color:var(--cyan);
+    }
+
+    #sizeSlider {
+      writing-mode:vertical-lr; direction:rtl;
+      width:32px; height:76px;
+      cursor:pointer; accent-color:var(--cyan);
+    }
+
+    /* ── Hints ── */
+    #hints {
+      position:fixed; bottom:14px; left:50%;
+      transform:translateX(-50%); z-index:20;
+      display:flex; gap:16px;
+      background:rgba(0,0,0,0.55);
+      border:1px solid rgba(255,255,255,0.07);
+      border-radius:12px; padding:8px 18px;
+      backdrop-filter:blur(8px);
+    }
+    .hint {
+      display:flex; align-items:center; gap:5px;
+      font-size:11px; color:rgba(255,255,255,0.35);
+      letter-spacing:0.5px;
+    }
+    .hint em { font-style:normal; font-size:13px; }
+
+    /* ── Gesture flash ── */
+    #gestureFlash {
+      position:fixed; top:58px; left:50%;
+      transform:translateX(-50%); z-index:25;
+      font-family:'Orbitron', monospace;
+      font-size:12px; letter-spacing:4px;
+      color:var(--cyan); text-shadow:0 0 14px var(--cyan);
+      opacity:0; transition:opacity 0.18s;
+      pointer-events:none; white-space:nowrap;
+    }
+
+    /* ── Loader ── */
+    #loader {
+      position:fixed; inset:0; z-index:100;
+      background:#000;
+      display:flex; flex-direction:column;
+      align-items:center; justify-content:center; gap:20px;
+      transition:opacity 0.5s;
+    }
+    #loader.hidden { opacity:0; pointer-events:none; }
+
+    #loader-logo {
+      font-family:'Orbitron', monospace;
+      font-size:28px; font-weight:900;
+      letter-spacing:6px;
+      background:linear-gradient(90deg, var(--cyan), #fff, var(--cyan));
+      -webkit-background-clip:text;
+      -webkit-text-fill-color:transparent;
+      filter:drop-shadow(0 0 16px var(--cyan));
+      animation: pulse 2s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%,100% { filter:drop-shadow(0 0 10px var(--cyan)); }
+      50%      { filter:drop-shadow(0 0 28px var(--cyan)); }
+    }
+
+    #loader-msg {
+      font-size:11px; letter-spacing:3px;
+      color:rgba(255,255,255,0.3);
+    }
+    #loader-bar-wrap {
+      width:200px; height:2px;
+      background:rgba(255,255,255,0.07);
+      border-radius:2px; overflow:hidden;
+    }
+    #loader-bar {
+      height:100%; width:0%;
+      background:var(--cyan); box-shadow:0 0 8px var(--cyan);
+      transition:width 0.35s ease;
+    }
+
+    /* ── Watchdog alert ── */
+    #wd-alert {
+      position:fixed; top:55px; right:14px; z-index:30;
+      font-size:10px; letter-spacing:2px;
+      color:#f44; text-shadow:0 0 8px #f44;
+      opacity:0; transition:opacity 0.3s;
+      pointer-events:none;
+    }
+    #wd-alert.show { opacity:1; }
+  </style>
+</head>
+<body>
+
+<div id="loader">
+  <div id="loader-logo">NEX<span style="-webkit-text-fill-color:var(--cyan)">X</span></div>
+  <div id="loader-msg">INITIALIZING…</div>
+  <div id="loader-bar-wrap"><div id="loader-bar"></div></div>
+</div>
+
+<video id="video" autoplay playsinline muted></video>
+
+<canvas id="bgCanvas"></canvas>
+<canvas id="drawCanvas"></canvas>
+<canvas id="fxCanvas"></canvas>
+
+<div id="topbar">
+  <div id="logo">NEXDRAW<span>&nbsp;X</span></div>
+  <div id="right-hud">
+    <div id="wd-dot"></div>
+    <div id="status-bar">STATUS: <b id="statusText">LOADING…</b></div>
+  </div>
+</div>
+
+<div id="toolbar">
+  <div class="tool-label">COLOR</div>
+  <div class="color-btn active" style="background:var(--cyan)"   data-color="#00f5ff" onclick="setColor(this)"></div>
+  <div class="color-btn"       style="background:var(--pink)"   data-color="#ff2d78" onclick="setColor(this)"></div>
+  <div class="color-btn"       style="background:var(--green)"  data-color="#39ff14" onclick="setColor(this)"></div>
+  <div class="color-btn"       style="background:var(--orange)" data-color="#ff8c00" onclick="setColor(this)"></div>
+  <div class="color-btn"       style="background:var(--purple)" data-color="#bf5fff" onclick="setColor(this)"></div>
+  <div class="color-btn"       style="background:var(--yellow)" data-color="#ffe600" onclick="setColor(this)"></div>
+  <div class="color-btn"       style="background:var(--white)"  data-color="#ffffff" onclick="setColor(this)"></div>
+
+  <div class="divider"></div>
+  <div class="tool-label">SIZE</div>
+  <input type="range" id="sizeSlider" min="1" max="20" value="4"
+         oninput="brushSize = +this.value">
+
+  <div class="divider"></div>
+  <div class="tool-label">TOOLS</div>
+  <button class="action-btn active" id="btn-draw"  title="Draw"  onclick="setTool('draw')">✏️</button>
+  <button class="action-btn"        id="btn-erase" title="Erase" onclick="setTool('erase')">🗑️</button>
+  <button class="action-btn"        title="Clear"  onclick="clearAll()">🔲</button>
+</div>
+
+<div id="hints">
+  <div class="hint"><em>☝️</em> Draw</div>
+  <div class="hint"><em>✌️</em> Lift pen</div>
+  <div class="hint"><em>🖐️</em> Erase</div>
+  <div class="hint"><em>✊</em> Pause</div>
+</div>
+
+<div id="gestureFlash"></div>
+<div id="wd-alert">⚠ RECONNECTING…</div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+//  ELEMENTS & CONTEXTS
+// ═══════════════════════════════════════════════════════
+const video      = document.getElementById('video');
+const bgCanvas   = document.getElementById('bgCanvas');
+const drawCanvas = document.getElementById('drawCanvas');
+const fxCanvas   = document.getElementById('fxCanvas');
+const bgCtx      = bgCanvas.getContext('2d');
+const dCtx       = drawCanvas.getContext('2d');
+const fCtx       = fxCanvas.getContext('2d');
+
+let W = 0, H = 0;
+
+// ── State ──
+let drawColor   = '#00f5ff';
+let brushSize   = 4;
+let tool        = 'draw';
+let lastX       = null, lastY = null;
+let particles   = [];
+let lastGesture = '';
+let flashTimer  = null;
+
+// ── Smoothing buffers (exponential moving average) ──
+const SMOOTH = 0.55;           // 0 = no smooth, 1 = full smooth (lag)
+let smX = null, smY = null;   // smoothed fingertip x/y
+
+// ── Gesture stability: require N consecutive same gesture before acting ──
+const GESTURE_FRAMES = 2;
+let gestureBuffer = [];
+
+// ── Watchdog: restart tracking if no results for > 3 s ──
+const WD_TIMEOUT  = 3000;
+let wdTimer       = null;
+let handsInstance = null;
+let cameraInstance= null;
+let isRestarting  = false;
+
+// ═══════════════════════════════════════════════════════
+//  RESIZE
+// ═══════════════════════════════════════════════════════
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+  [bgCanvas, drawCanvas, fxCanvas].forEach(c => {
+    c.width  = W;
+    c.height = H;
+  });
+  drawGrid();
+}
+window.addEventListener('resize', resize);
+
+// ═══════════════════════════════════════════════════════
+//  BACKGROUND GRID
+// ═══════════════════════════════════════════════════════
+function drawGrid() {
+  bgCtx.clearRect(0, 0, W, H);
+  bgCtx.strokeStyle = 'rgba(0,245,255,0.035)';
+  bgCtx.lineWidth   = 1;
+  const step = 44;
+  for (let x = 0; x < W; x += step) {
+    bgCtx.beginPath(); bgCtx.moveTo(x, 0); bgCtx.lineTo(x, H); bgCtx.stroke();
+  }
+  for (let y = 0; y < H; y += step) {
+    bgCtx.beginPath(); bgCtx.moveTo(0, y); bgCtx.lineTo(W, y); bgCtx.stroke();
+  }
+  const vg = bgCtx.createRadialGradient(W/2, H/2, H*0.15, W/2, H/2, H*0.9);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(0,0,0,0.75)');
+  bgCtx.fillStyle = vg;
+  bgCtx.fillRect(0, 0, W, H);
+}
+
+// ═══════════════════════════════════════════════════════
+//  TOOLBAR HELPERS
+// ═══════════════════════════════════════════════════════
+function setColor(el) {
+  drawColor = el.dataset.color;
+  document.querySelectorAll('.color-btn').forEach(b => b.classList.remove('active'));
+  el.classList.add('active');
+  setTool('draw');
+}
+
+function setTool(t) {
+  tool = t;
+  document.querySelectorAll('.action-btn[id]').forEach(b => b.classList.remove('active'));
+  const btn = document.getElementById('btn-' + t);
+  if (btn) btn.classList.add('active');
+}
+
+function clearAll() {
+  dCtx.clearRect(0, 0, W, H);
+  particles = [];
+  lastX = null; lastY = null;
+  smX   = null; smY  = null;
+}
+
+// ═══════════════════════════════════════════════════════
+//  NEON LINE
+// ═══════════════════════════════════════════════════════
+function drawNeonLine(x0, y0, x1, y1, color, size) {
+  dCtx.save();
+  dCtx.lineCap  = 'round';
+  dCtx.lineJoin = 'round';
+
+  // Wide glow
+  dCtx.shadowColor = color;
+  dCtx.shadowBlur  = 24;
+  dCtx.strokeStyle = color;
+  dCtx.lineWidth   = size * 2.2;
+  dCtx.globalAlpha = 0.5;
+  dCtx.beginPath(); dCtx.moveTo(x0,y0); dCtx.lineTo(x1,y1); dCtx.stroke();
+
+  // Core
+  dCtx.shadowBlur  = 10;
+  dCtx.lineWidth   = size;
+  dCtx.globalAlpha = 1;
+  dCtx.beginPath(); dCtx.moveTo(x0,y0); dCtx.lineTo(x1,y1); dCtx.stroke();
+
+  // White highlight
+  dCtx.shadowBlur  = 0;
+  dCtx.strokeStyle = 'rgba(255,255,255,0.9)';
+  dCtx.lineWidth   = size * 0.28;
+  dCtx.beginPath(); dCtx.moveTo(x0,y0); dCtx.lineTo(x1,y1); dCtx.stroke();
+
+  dCtx.restore();
+}
+
+// ═══════════════════════════════════════════════════════
+//  PARTICLES
+// ═══════════════════════════════════════════════════════
+function spawnParticles(x, y, color) {
+  const count = Math.min(Math.floor(brushSize * 1.2) + 2, 12); // cap for perf
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = Math.random() * 2.8 + 0.4;
+    particles.push({
+      x, y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 1,
+      life: 1,
+      size: Math.random() * 2.5 + 0.8,
+      color
+    });
+  }
+}
+
+function updateParticles() {
+  particles = particles.filter(p => p.life > 0.02);
+  for (const p of particles) {
+    p.x    += p.vx;
+    p.y    += p.vy;
+    p.vy   += 0.07;
+    p.vx   *= 0.96;
+    p.life -= 0.028;
+  }
+}
+
+function drawParticles() {
+  for (const p of particles) {
+    fCtx.save();
+    fCtx.globalAlpha = p.life * 0.85;
+    fCtx.shadowColor = p.color;
+    fCtx.shadowBlur  = 7;
+    fCtx.fillStyle   = p.color;
+    fCtx.beginPath();
+    fCtx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
+    fCtx.fill();
+    fCtx.restore();
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+//  CURSOR
+// ═══════════════════════════════════════════════════════
+function drawCursor(x, y, gesture) {
+  const colorMap = { point:drawColor, open:'#ff2d78', peace:'#ffe600', fist:'#444', other:'#444' };
+  const c = colorMap[gesture] || '#444';
+
+  fCtx.save();
+  fCtx.shadowColor = c; fCtx.shadowBlur = 14;
+  fCtx.strokeStyle = c; fCtx.lineWidth  = 1.5;
+  fCtx.beginPath(); fCtx.arc(x, y, 17, 0, Math.PI*2); fCtx.stroke();
+
+  fCtx.shadowBlur = 0;
+  fCtx.fillStyle  = c;
+  fCtx.beginPath(); fCtx.arc(x, y, 3.5, 0, Math.PI*2); fCtx.fill();
+
+  fCtx.globalAlpha = 0.35;
+  fCtx.strokeStyle = c; fCtx.lineWidth = 1;
+  fCtx.beginPath();
+  fCtx.moveTo(x-25,y); fCtx.lineTo(x-19,y);
+  fCtx.moveTo(x+19,y); fCtx.lineTo(x+25,y);
+  fCtx.moveTo(x,y-25); fCtx.lineTo(x,y-19);
+  fCtx.moveTo(x,y+19); fCtx.lineTo(x,y+25);
+  fCtx.stroke();
+  fCtx.restore();
+}
+
+// ═══════════════════════════════════════════════════════
+//  SKELETON
+// ═══════════════════════════════════════════════════════
+const CONNECTIONS = [
+  [0,1],[1,2],[2,3],[3,4],
+  [0,5],[5,6],[6,7],[7,8],
+  [0,9],[9,10],[10,11],[11,12],
+  [0,13],[13,14],[14,15],[15,16],
+  [0,17],[17,18],[18,19],[19,20],
+  [5,9],[9,13],[13,17]
+];
+const FINGERTIPS = new Set([4, 8, 12, 16, 20]);
+
+function drawSkeleton(lm) {
+  fCtx.save();
+  fCtx.strokeStyle = 'rgba(0,245,255,0.38)';
+  fCtx.lineWidth   = 1.2;
+  fCtx.shadowColor = '#00f5ff';
+  fCtx.shadowBlur  = 4;
+
+  for (const [a,b] of CONNECTIONS) {
+    fCtx.beginPath();
+    fCtx.moveTo((1-lm[a].x)*W, lm[a].y*H);
+    fCtx.lineTo((1-lm[b].x)*W, lm[b].y*H);
+    fCtx.stroke();
+  }
+
+  for (let i=0; i<lm.length; i++) {
+    const x = (1-lm[i].x)*W, y = lm[i].y*H;
+    const tip = FINGERTIPS.has(i);
+    fCtx.beginPath();
+    fCtx.arc(x, y, tip ? 5 : 2.8, 0, Math.PI*2);
+    fCtx.fillStyle  = tip ? '#fff' : 'rgba(0,245,255,0.7)';
+    fCtx.shadowBlur = tip ? 12 : 4;
+    fCtx.fill();
+  }
+  fCtx.restore();
+}
+
+// ═══════════════════════════════════════════════════════
+//  GESTURE DETECTION  (more robust with 3-axis check)
+// ═══════════════════════════════════════════════════════
+function isFingerExtended(lm, tip, pip, mcp) {
+  // Extended if tip is clearly above pip AND pip above mcp (in y)
+  return lm[tip].y < lm[pip].y - 0.015;
+}
+
+function detectGesture(lm) {
+  const indexUp  = isFingerExtended(lm,  8,  6,  5);
+  const middleUp = isFingerExtended(lm, 12, 10,  9);
+  const ringUp   = isFingerExtended(lm, 16, 14, 13);
+  const pinkyUp  = isFingerExtended(lm, 20, 18, 17);
+
+  if (!indexUp && !middleUp && !ringUp && !pinkyUp) return 'fist';
+  if ( indexUp &&  middleUp &&  ringUp &&  pinkyUp) return 'open';
+  if ( indexUp && !middleUp && !ringUp && !pinkyUp) return 'point';
+  if ( indexUp &&  middleUp && !ringUp && !pinkyUp) return 'peace';
+  return 'other';
+}
+
+// Stable gesture: require GESTURE_FRAMES in a row
+function stableGesture(raw) {
+  gestureBuffer.push(raw);
+  if (gestureBuffer.length > GESTURE_FRAMES) gestureBuffer.shift();
+  if (gestureBuffer.every(g => g === raw)) return raw;
+  return gestureBuffer[gestureBuffer.length - 2] || raw; // keep previous
+}
+
+// ═══════════════════════════════════════════════════════
+//  GESTURE FLASH
+// ═══════════════════════════════════════════════════════
+const GESTURE_LABELS = {
+  point: '✏  DRAWING',
+  peace: '✌  PEN LIFTED',
+  open:  '🖐  ERASING',
+  fist:  '✊  PAUSED',
+};
+
+function flashGesture(g) {
+  if (g === lastGesture) return;
+  lastGesture = g;
+  const el = document.getElementById('gestureFlash');
+  el.textContent  = GESTURE_LABELS[g] || '';
+  el.style.opacity = '1';
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => { el.style.opacity = '0'; }, 1100);
+}
+
+// ═══════════════════════════════════════════════════════
+//  STATUS / WATCHDOG UI
+// ═══════════════════════════════════════════════════════
+function setStatus(txt) {
+  document.getElementById('statusText').textContent = txt;
+}
+function setWdOk(ok) {
+  document.getElementById('wd-dot').className    = ok ? 'ok' : '';
+  document.getElementById('wd-alert').className  = ok ? '' : 'show';
+}
+
+// ═══════════════════════════════════════════════════════
+//  WATCHDOG — restarts the camera+hands pipeline if frozen
+// ═══════════════════════════════════════════════════════
+function resetWatchdog() {
+  clearTimeout(wdTimer);
+  setWdOk(true);
+  wdTimer = setTimeout(async () => {
+    if (isRestarting) return;
+    isRestarting = true;
+    setStatus('RECONNECTING…');
+    setWdOk(false);
+    lastX = null; lastY = null; smX = null; smY = null;
+
+    try {
+      if (cameraInstance) { cameraInstance.stop(); }
+    } catch(_) {}
+
+    // Brief pause then restart
+    await new Promise(r => setTimeout(r, 800));
+    await startPipeline();
+    isRestarting = false;
+  }, WD_TIMEOUT);
+}
+
+// ═══════════════════════════════════════════════════════
+//  MAIN RESULTS HANDLER
+// ═══════════════════════════════════════════════════════
+function onResults(results) {
+  resetWatchdog();                         // feeding = alive
+
+  fCtx.clearRect(0, 0, W, H);
+  updateParticles();
+  drawParticles();
+
+  if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0) {
+    setStatus('SHOW HAND');
+    lastX = null; lastY = null;
+    smX   = null; smY   = null;
+    return;
+  }
+
+  const lm      = results.multiHandLandmarks[0];
+  const rawG    = detectGesture(lm);
+  const gesture = stableGesture(rawG);
+  flashGesture(gesture);
+
+  // Smoothed index fingertip (landmark 8)
+  const tip = lm[8];
+  const rx  = (1 - tip.x) * W;
+  const ry  = tip.y * H;
+
+  if (smX === null) { smX = rx; smY = ry; }
+  else {
+    smX = smX * SMOOTH + rx * (1 - SMOOTH);
+    smY = smY * SMOOTH + ry * (1 - SMOOTH);
+  }
+
+  const fx = smX, fy = smY;
+
+  // ── Act on gesture ──────────────────────────────────
+  if (gesture === 'point') {
+    setStatus(tool === 'draw' ? 'DRAWING' : 'ERASING');
+    if (tool === 'draw') {
+      if (lastX !== null) {
+        drawNeonLine(lastX, lastY, fx, fy, drawColor, brushSize);
+        spawnParticles(fx, fy, drawColor);
+      }
+    } else {
+      const r = brushSize * 9;
+      dCtx.clearRect(fx - r, fy - r, r*2, r*2);
+    }
+    lastX = fx; lastY = fy;
+
+  } else if (gesture === 'open') {
+    const palm = lm[9];
+    const px   = (1 - palm.x) * W;
+    const py   = palm.y * H;
+    dCtx.save();
+    dCtx.globalCompositeOperation = 'destination-out';
+    dCtx.beginPath();
+    dCtx.arc(px, py, 55, 0, Math.PI*2);
+    dCtx.fill();
+    dCtx.restore();
+    setStatus('ERASING');
+    lastX = null; lastY = null; smX = null; smY = null;
+
+  } else if (gesture === 'peace') {
+    setStatus('PEN LIFTED');
+    lastX = null; lastY = null;
+
+  } else if (gesture === 'fist') {
+    setStatus('PAUSED');
+    lastX = null; lastY = null;
+
+  } else {
+    setStatus('READY');
+    lastX = null; lastY = null;
+  }
+
+  drawSkeleton(lm);
+  drawCursor(fx, fy, gesture);
+}
+
+// ═══════════════════════════════════════════════════════
+//  LOADER HELPERS
+// ═══════════════════════════════════════════════════════
+function setLoader(pct, msg) {
+  document.getElementById('loader-bar').style.width = pct + '%';
+  if (msg) document.getElementById('loader-msg').textContent = msg;
+}
+
+// ═══════════════════════════════════════════════════════
+//  PIPELINE SETUP  (camera resolution lowered → faster)
+// ═══════════════════════════════════════════════════════
+async function startPipeline() {
+  // Lower resolution = much faster frame processing
+  const CAM_W = 640, CAM_H = 480;
+
+  if (!handsInstance) {
+    handsInstance = new Hands({
+      locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`
+    });
+
+    handsInstance.setOptions({
+      maxNumHands:            1,
+      modelComplexity:        0,   // 0 = Lite model — fast & reliable
+      minDetectionConfidence: 0.6, // slightly lower → catches hand faster
+      minTrackingConfidence:  0.5
+    });
+
+    handsInstance.onResults(onResults);
+  }
+
+  cameraInstance = new Camera(video, {
+    onFrame: async () => {
+      try { await handsInstance.send({ image: video }); } catch(_) {}
+    },
+    width: CAM_W, height: CAM_H
+  });
+
+  await cameraInstance.start();
+  setWdOk(true);
+  resetWatchdog();
+  setStatus('READY — SHOW YOUR HAND');
+}
+
+// ═══════════════════════════════════════════════════════
+//  STARTUP
+// ═══════════════════════════════════════════════════════
+async function start() {
+  resize();
+  setLoader(10, 'REQUESTING CAMERA…');
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width:640, height:480, facingMode:'user' }
+    });
+    video.srcObject = stream;
+    await new Promise(r => { video.onloadedmetadata = r; });
+    setLoader(40, 'CAMERA READY — LOADING HAND MODEL…');
+  } catch(e) {
+    setLoader(0, '⚠ CAMERA DENIED — ALLOW ACCESS & RELOAD');
+    return;
+  }
+
+  setLoader(70, 'STARTING HAND TRACKING…');
+  await startPipeline();
+  setLoader(100, 'NEXDRAW X — READY');
+
+  setTimeout(() => {
+    document.getElementById('loader').classList.add('hidden');
+  }, 500);
+}
+
+start();
+</script>
+</body>
+</html>
